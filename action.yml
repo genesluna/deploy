@@ -1,0 +1,43 @@
+name: Publicar no servidor
+description: Publica um job do Nomad por túnel SSH, com a identidade do próprio repositório
+inputs:
+  chave_ssh:
+    description: Segredo DEPLOY_CHAVE_SSH
+    required: true
+  servidor:
+    description: Segredo DEPLOY_SERVIDOR, no formato do known_hosts
+    required: true
+  job:
+    description: Arquivo do job
+    default: deploy/nomad.hcl
+  imagem:
+    description: Imagem já publicada, entregue ao job na variável "imagem"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Instalar o Nomad
+      shell: bash
+      env:
+        VERSAO: 2.1.1
+      run: |
+        case "$(uname -m)" in
+          x86_64) arq=amd64 soma=073084f7690fdaea756ff1eff8b669b25c3a6c17778f19ae0c47606973ed3f39 ;;
+          aarch64) arq=arm64 soma=ed7222af2f9b924262a8c4e053688ad9e7a7c82fa9485d6d147261072b3b8d50 ;;
+        esac
+        cd "$RUNNER_TEMP"
+        curl -fsSLo nomad.zip "https://releases.hashicorp.com/nomad/$VERSAO/nomad_${VERSAO}_linux_$arq.zip"
+        echo "$soma  nomad.zip" | sha256sum -c -
+        unzip -qo nomad.zip nomad -d nomad-bin
+        echo "$RUNNER_TEMP/nomad-bin" >> "$GITHUB_PATH"
+    - name: Publicar
+      shell: bash
+      env:
+        DEPLOY_CHAVE_SSH: ${{ inputs.chave_ssh }}
+        DEPLOY_SERVIDOR: ${{ inputs.servidor }}
+        NOMAD_VAR_imagem: ${{ inputs.imagem }}
+        # Vale só enquanto este workflow roda.
+        NOMAD_VAR_registro_usuario: ${{ github.actor }}
+        NOMAD_VAR_registro_senha: ${{ github.token }}
+        JOB: ${{ inputs.job }}
+      run: '"$GITHUB_ACTION_PATH/publicar.sh" "$JOB"'
